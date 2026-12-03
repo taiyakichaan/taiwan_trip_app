@@ -1,16 +1,15 @@
-import os
 import streamlit as st
 import pandas as pd
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+
 # 学習のときと同じネットワーク
 class Net(nn.Module):
 
     def __init__(self):
         super().__init__()
-
         self.bn = nn.BatchNorm1d(13)
         self.fc1 = nn.Linear(13, 32)
         self.fc2 = nn.Linear(32, 22)
@@ -23,54 +22,42 @@ class Net(nn.Module):
         return h
 
 
-# app.py があるフォルダ（どこから実行してもファイルが見つかるようにする）
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+# 地域名（学習のときと同じ順番）
+regions = ['南投縣', '台中市', '台北市', '台南市', '台東縣', '嘉義市', '嘉義縣', '基隆市',
+           '宜蘭縣', '屏東縣', '彰化縣', '新北市', '新竹市', '新竹縣', '桃園市', '澎湖縣',
+           '花蓮縣', '苗栗縣', '連江縣', '金門縣', '雲林縣', '高雄市']
+
+# モデルを読み込む
+net = Net()
+net.load_state_dict(torch.load('model.pth', map_location='cpu'))
+net.eval()
+
+# スポットのデータ
+spots = pd.read_csv('taiwan_spots.csv')
 
 
-# データとモデルは最初に1回だけ読み込む（毎回読み込むと遅いので）
-@st.cache_resource
-def load_all():
-    # 地域名（学習のときと同じ順番 = 並べ替えた順）
-    df = pd.read_csv(os.path.join(BASE_DIR, 'data', 'taiwan_travelers.csv'))
-    regions = sorted(df['chosen_region'].unique())
-
-    # スポット一覧
-    spots = pd.read_csv(os.path.join(BASE_DIR, 'data', 'taiwan_spots.csv'))
-
-    # モデルの読み込み
-    net = Net()
-    state = torch.load(os.path.join(BASE_DIR, 'model.pth'), map_location='cpu')
-    net.load_state_dict(state)
-    net.eval()
-    return regions, spots, net
-
-
-regions, spots, net = load_all()
-
-
-# ---------- 画面 ----------
 st.title('台湾旅行 おすすめ地域診断')
 st.write('旅行の条件と好みを入力すると、台湾のおすすめの地域を教えてくれます。')
 
 st.sidebar.header('旅行の条件')
-trip_days = st.sidebar.slider('旅行の日数', 1, 7, 4)
+days = st.sidebar.slider('旅行の日数', 1, 7, 4)
 budget = st.sidebar.slider('1日の予算（台湾ドル）', 1000, 6000, 3000, step=500)
 
-st.sidebar.header('興味があること（1:ない 〜 5:とてもある）')
+st.sidebar.header('興味があること（1〜5）')
 food = st.sidebar.slider('グルメ', 1, 5, 3)
 nature = st.sidebar.slider('自然', 1, 5, 3)
 history = st.sidebar.slider('歴史', 1, 5, 3)
 city = st.sidebar.slider('街歩き', 1, 5, 3)
 shopping = st.sidebar.slider('買い物', 1, 5, 3)
-nightlife = st.sidebar.slider('夜遊び・夜市', 1, 5, 3)
+nightlife = st.sidebar.slider('夜市', 1, 5, 3)
 onsen = st.sidebar.slider('温泉', 1, 5, 3)
-beach = st.sidebar.slider('海・ビーチ', 1, 5, 3)
-museum = st.sidebar.slider('博物館・美術館', 1, 5, 3)
+beach = st.sidebar.slider('海', 1, 5, 3)
+museum = st.sidebar.slider('博物館', 1, 5, 3)
 photo = st.sidebar.slider('写真', 1, 5, 3)
 relax = st.sidebar.slider('のんびり', 1, 5, 3)
 
 if st.button('診断する'):
-    x = torch.tensor([[trip_days, budget, food, nature, history, city, shopping,
+    x = torch.tensor([[days, budget, food, nature, history, city, shopping,
                        nightlife, onsen, beach, museum, photo, relax]], dtype=torch.float32)
 
     with torch.no_grad():
@@ -81,15 +68,12 @@ if st.button('診断する'):
 
     st.subheader('おすすめの地域 TOP3')
     for i in range(3):
-        idx = top3.indices[i].item()
-        p = top3.values[i].item()
-        st.write(f'{i+1}位：**{regions[idx]}**（{p*100:.1f}%）')
+        name = regions[top3.indices[i]]
+        p = top3.values[i] * 100
+        st.write(f'{i+1}位：{name}（{p:.1f}%）')
 
-    # 1位の地域のスポットを表示
-    best = regions[top3.indices[0].item()]
-    st.subheader(f'{best} のスポット')
-    region_spots = spots[spots['region'] == best].head(5)
-    for _, row in region_spots.iterrows():
-        st.write(f"- [{row['spot']}]({row['display_url']})")
-
-st.caption('※学習データは合成データ（デモ用）です。')
+    # 1位の地域のスポット
+    best = regions[top3.indices[0]]
+    st.subheader(best + ' のスポット')
+    for _, row in spots[spots['region'] == best].head(5).iterrows():
+        st.write(f"- [{row['spot']}]({row['url']})")
