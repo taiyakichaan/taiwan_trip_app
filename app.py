@@ -1,40 +1,6 @@
 import streamlit as st
 import pandas as pd
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
-
-
-# 学習のときと同じネットワーク
-class Net(nn.Module):
-
-    def __init__(self):
-        super().__init__()
-        self.bn = nn.BatchNorm1d(13)
-        self.fc1 = nn.Linear(13, 32)
-        self.fc2 = nn.Linear(32, 22)
-
-    def forward(self, x):
-        h = self.bn(x)
-        h = self.fc1(h)
-        h = F.relu(h)
-        h = self.fc2(h)
-        return h
-
-
-# 地域名（学習のときと同じ順番）
-regions = ['南投縣', '台中市', '台北市', '台南市', '台東縣', '嘉義市', '嘉義縣', '基隆市',
-           '宜蘭縣', '屏東縣', '彰化縣', '新北市', '新竹市', '新竹縣', '桃園市', '澎湖縣',
-           '花蓮縣', '苗栗縣', '連江縣', '金門縣', '雲林縣', '高雄市']
-
-# モデルを読み込む
-net = Net()
-net.load_state_dict(torch.load('model.pth', map_location='cpu'))
-net.eval()
-
-# スポットのデータ
-spots = pd.read_csv('taiwan_spots.csv')
-
+from model import predict
 
 st.title('台湾旅行 おすすめ地域診断')
 st.write('旅行の条件と好みを入力すると、台湾のおすすめの地域を教えてくれます。')
@@ -57,23 +23,17 @@ photo = st.sidebar.slider('写真', 1, 5, 3)
 relax = st.sidebar.slider('のんびり', 1, 5, 3)
 
 if st.button('診断する'):
-    x = torch.tensor([[days, budget, food, nature, history, city, shopping,
-                       nightlife, onsen, beach, museum, photo, relax]], dtype=torch.float32)
-
-    with torch.no_grad():
-        y = net(x)
-        prob = F.softmax(y, dim=1)[0]
-
-    top3 = prob.topk(3)
+    x = [days, budget, food, nature, history, city, shopping,
+         nightlife, onsen, beach, museum, photo, relax]
+    results = predict(x)
 
     st.subheader('おすすめの地域 TOP3')
-    for i in range(3):
-        name = regions[top3.indices[i]]
-        p = top3.values[i] * 100
-        st.write(f'{i+1}位：{name}（{p:.1f}%）')
+    for i, (name, p) in enumerate(results):
+        st.write(f'{i+1}位：{name}（{p*100:.1f}%）')
 
     # 1位の地域のスポット
-    best = regions[top3.indices[0]]
+    best = results[0][0]
+    spots = pd.read_csv('taiwan_spots.csv')
     st.subheader(best + ' のスポット')
     for _, row in spots[spots['region'] == best].head(5).iterrows():
         st.write(f"- [{row['spot']}]({row['url']})")
